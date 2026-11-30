@@ -1,11 +1,11 @@
 {
   "name": "archery-query",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Read-only Archery queries using an authenticated browser.",
   "skills": "./skills/",
   "interface": {
     "displayName": "使用 Archery 查询数据库",
-    "shortDescription": "使用浏览器登录态执行 Archery 只读查询",
+    "shortDescription": "通过后台 API 执行 Archery 只读查询",
     "category": "Productivity",
     "composerIcon": "./skills/archery-query/assets/archery-database.svg",
     "composerIconDark": "./skills/archery-query/assets/archery-database.svg",
