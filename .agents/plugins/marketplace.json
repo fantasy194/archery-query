@@ -1,0 +1,20 @@
+{
+  "name": "archery-query-marketplace",
+  "interface": {
+    "displayName": "Archery Query"
+  },
+  "plugins": [
+    {
+      "name": "archery-query",
+      "source": {
+        "source": "local",
+        "path": "./plugins/archery-query"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

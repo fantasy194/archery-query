@@ -1,5 +1,7 @@
 interface:
   display_name: "使用 Archery 查询数据库"
+  icon_small: "./assets/archery-database.svg"
+  icon_large: "./assets/archery-database.svg"
   short_description: "复用 Chrome 登录态，通过 Archery 执行只读查询并核对真实结果"
   default_prompt: "使用 $archery-query 在我指定的 Archery 环境中读取少量数据。"
 dependencies:
