@@ -1,6 +1,6 @@
 {
   "name": "archery-query",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Read-only Archery queries using an authenticated browser.",
   "skills": "./skills/",
   "interface": {

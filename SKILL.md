@@ -1,12 +1,28 @@
 ---
 name: archery-query
-description: 通过使用浏览器登录态插件的后台 Archery 适配器提交只读 SQL，读取 POST /api/v1/query/ 的结果。适用于指定库查询和少量数据采样。
+description: 按 PROD 或 UAT 定位 Archery，结合使用浏览器登录态插件检查目标站点，通过可用的同源后台查询能力执行只读 SQL。
 ---
 
 # 使用 Archery 查询数据库
 
-从用户指定的 Archery HTTPS 来源、实例和数据库开始。使用「使用浏览器登录态」插件，先检查当前提供的工具是否包含专用的 Archery 后台查询操作。若没有，告知用户缺少后台适配器并停止；不调用 browser-use、CDP 或其他浏览器控制工具，不打开标签页或 Online Query。
+## 环境和会话
 
-通过专用适配器在浏览器内复用当前站点会话，向同源固定路径 `POST /api/v1/query/` 发送 JSON。会话和 CSRF 处理留在适配器内，不向聊天、命令行或日志导出 Cookie。目标实例或库不明确时，可用适配器支持的查询范围和元数据操作确认，或请用户指定。
+用户说“生产”时取 `prod`，说“UAT”时取 `uat`。两个环境的实际 HTTPS 地址存放在本机独立技能目录的 `references/environments.json`。独立技能和插件入口均从 `$CODEX_HOME/skills/archery-query/references/environments.json` 读取（未设置 CODEX_HOME 时使用 `~/.codex`）。若没有本机映射，使用用户明确提供的来源。环境不明确且上下文无法确定时，询问用户。整个查询固定到选定来源。
 
-请求字段为 `instance_name`、`db_name`、`sql_content` 和 `limit_num`。按业务需要选择列并设置行数；连接验证可运行 `SELECT 1 AS ok`。仅依据本次 POST 的 HTTP 状态和业务响应报告结果。HTTP 200 还需核对业务状态；只有成功响应才能报告实际返回的列、行数和样本。遇到未登录、CSRF 拒绝、权限不足或业务错误时说明具体阻塞，保留原有权限边界。
+「使用浏览器登录态」0.5.0 支持站点存储检查。需要检查 Chrome 是否能定位目标页时，调用 `request_storage_overview({host: origin})`，其中 origin 为选定环境的完整 HTTPS 来源。用返回的 requestId 调用 `get_request_result({requestId, waitMs: 30000})`。若当前工具描述仅接受 origin，使用兼容参数 `{origin}`。
+
+- complete：核对实际来源；tabId 标识采集页。Cookie 开关与存储条目数只表明浏览器存储状态。即使计数为零，仍以 Archery 的认证响应判断登录状态。
+- ambiguous：依据用户指定的环境选择返回的准确来源；无法唯一确定时询问。no_match：说明目标页尚不可访问，可由用户在该站点启用扩展的“自动响应此网站”。
+- pending：在有效期内等待；持续无响应时用 get_receiver_status 检查接收端。过期后按需重新发起。
+
+## 后台 SQL 查询
+
+先检查本次会话的工具是否实际提供能携带用户会话提交 Archery 查询的专用操作。0.5.0 的存储概况和 tabId 均无法授权或发出 HTTP 请求。如果只有存储概况能力，直接说明缺少后台 POST 操作并停止。不要提取 Cookie、打开查询页或回退到 browser-use、CDP。
+
+当后台操作可用时，由适配器在选定的同一来源内处理会话和 Django CSRF，向 `POST /api/v1/query/` 提交 JSON，例如：
+
+```json
+{"instance_name":"<实例>","db_name":"<数据库>","sql_content":"SELECT 1 AS ok","limit_num":1}
+```
+
+需要确认实例时可使用适配器支持的同源 `GET /api/v1/query/scope/`。按请求选择列和返回行数。根据本次 POST 的 HTTP 状态、业务 status 和 code 报告成功或拒绝；成功时展示实际列和行。权限范围 GET、存储概况和网页查询历史均不能代替此次 POST 的结果。
