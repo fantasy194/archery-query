@@ -1,36 +1,40 @@
 ---
 name: archery-query
-description: 按 PROD 或 UAT 定位 Archery，使用「使用浏览器身份」后台提交只读查询，区分 HTTP 回执与实际数据结果。
+description: 在 Archery PROD 或 UAT 查询当前用户可见的实例、数据库、表、Mongo 集合或少量业务数据，支持使用 Chrome 身份在后台提交只读请求。
 ---
 
 # 使用 Archery 查询数据库
 
-## 环境和会话
+先确定环境、业务范围和用户要的结果。生产使用 prod，测试环境 UAT 使用 uat。从 `$CODEX_HOME/skills/archery-query/references/environments.json` 读取对应 HTTPS 来源；CODEX_HOME 未设置时使用 `~/.codex`。也可使用用户明确指定的来源。每次请求固定到所选环境。
 
-用户说“生产”时取 `prod`，说“UAT”时取 `uat`。两个环境的实际 HTTPS 地址存放在本机独立技能目录的 `references/environments.json`。独立技能和插件入口均从 `$CODEX_HOME/skills/archery-query/references/environments.json` 读取（未设置 CODEX_HOME 时使用 `~/.codex`）。若没有本机映射，使用用户明确提供的来源。环境不明确且上下文无法确定时，询问用户。整个查询固定到选定来源。
+## 先选择能回答问题的请求
 
-后台提交直接使用下文的 browser_request，无需预查存储。用户另行要求诊断存储时，「使用浏览器登录态」0.5.0 支持站点存储检查。需要检查 Chrome 是否能定位目标页时，调用 `request_storage_overview({host: origin})`，其中 origin 为选定环境的完整 HTTPS 来源。用返回的 requestId 调用 `get_request_result({requestId, waitMs: 30000})`。若当前工具描述仅接受 origin，使用兼容参数 `{origin}`。
+| 用户想知道 | 请求及返回字段 |
+| --- | --- |
+| 能看到哪些实例 | GET `/api/v1/query/scope/`，读 `instances` 中的 `instance_name`、`db_type` |
+| 某项目有哪些数据库 | 从可见实例按项目名称、已知别名和用户指定范围筛选，逐个 POST `/api/v1/query/schema/`，正文为 `{"instance_name":"<实例>","resource_type":"database"}`，读 `result` |
+| 某库有哪些表或 Mongo 集合 | 同一 schema 接口，传 `instance_name`、`db_name`、`resource_type: "table"`；只有用户明确限定 Mongo 时才筛选 mongo 引擎 |
+| 读业务数据或测试查询 | 实例和库已知时直接 POST `/api/v1/query/`，正文包含 `instance_name`、`db_name`、`sql_content`、`limit_num`；读 `column_list` 和 `rows` |
 
-- complete：核对实际来源；tabId 标识采集页。Cookie 开关与存储条目数只表明浏览器存储状态。即使计数为零，仍以 Archery 的认证响应判断登录状态。
-- ambiguous：依据用户指定的环境选择返回的准确来源；无法唯一确定时询问。no_match：说明目标页尚不可访问，可由用户在该站点启用扩展的“自动响应此网站”。
-- pending：在有效期内等待；持续无响应时用 get_receiver_status 检查接收端。过期后按需重新发起。
+例如“RPT prod 有哪些库”：在 Rate Parity 项目语境下，将 RPT、rate-parity、rate_parity 作为实例名称的匹配线索（忽略大小写和分隔符）。检查所有匹配的引擎，只列当前可见数据库，按实例分组。不同实例上的同名库分别保留。已有明确实例名时可以直接查 schema。只有存在歧义且会影响答案时才追问。库名须来自本次授权范围内的 schema 结果；仓库配置、历史示例和实例名只用于定位。若 filtered_by_privilege 为 true，说明范围受当前用户权限限制。
 
-## Mongo 有哪些表、集合或数据库
+## 用浏览器身份在后台提交
 
-这是元数据请求。无需用户预先知道库名，也无需读取文档。列出名称需要能返回 JSON 正文的已授权客户端。只有 status/count 的浏览器工具无法列出名称。可直接运行本技能随附的元数据客户端：
-
-`python <本技能目录>/scripts/mongo_collections.py --env prod`（测试环境使用 uat，指定库时追加 --database 库名）。客户端使用本机映射和调用方配置的短期用户 Bearer，变量名分别是 ARCHERY_PROD_ACCESS_TOKEN 和 ARCHERY_UAT_ACCESS_TOKEN。令牌由用户通过受信任的本机渠道提供，勿在聊天中索取或输出。浏览器扩展的存储概况不提供该令牌。
-
-无论哪种客户端，先 GET /api/v1/query/scope/ 筛选 db_type 为 mongo 的可见实例。逐实例 POST /api/v1/query/schema/，传 instance_name、resource_type=database，再对返回的每个目标库传 resource_type=table 和 db_name。按实例、库列出 result 中的集合名。标注 filtered_by_privilege；失败和部分结果要与确认的空集合区分。若客户端返回 401，应说明需为当前环境提供有效用户身份，不重复匿名请求。
-
-## 后台 SQL 查询
-
-使用「使用浏览器身份」的 browser_request，继承 Chrome 中目标环境的会话。host 取上面解析出的完整 HTTPS 来源。实例与数据库已知时直接提交一次，不打开或激活页面，不导出 Cookie。调用示例（替换三个占位符）：
+发现「使用浏览器身份」插件的 `browser_request`，按其本次实际工具描述传参。使用所选环境的完整来源作为 host、上表的站内路径作为 path，POST 的 body 传 JSON 对象。无需先检查 Cookie、打开查询页面或使用 browser-use。探测查询可用：
 
 ```json
-{"host":"<环境来源>","path":"/api/v1/query/","method":"POST","body":{"instance_name":"<实例>","db_name":"<数据库>","sql_content":"SELECT 1 AS ok","limit_num":1},"result":"status"}
+{"host":"<环境来源>","method":"POST","path":"/api/v1/query/","body":{"instance_name":"<实例>","db_name":"<库>","sql_content":"SELECT 1 AS ok","limit_num":1},"result":"status"}
 ```
 
-扩展负责会话与 CSRF。若 state 为 claimed，用同一 id 调 browser_action_result 等待；outcome_unknown 时先核对原请求。401 表示认证失败；403 可能来自 CSRF 或权限检查。仅在需要诊断时对照同源 GET /api/v1/query/scope/。
+**按需要的结果选择回执。** 工具支持业务 JSON 时，列名、列库和读数据都使用该能力。已核对的 0.4.2 只提供 status 和 count。status 可以验证后台提交并报告 HTTP 状态；count 只统计顶层数组或 items 数组，无法读取 Archery 的 instances、result 或 rows。只获得状态码时，明确告诉用户能验证到哪一步；HTTP 200 也可能包含业务错误。展示名称或行数据前应核对业务 status=0 和 code=OK。新版本以实际暴露的工具参数为准。
 
-completed 且 HTTP 200 表示已取得 HTTP 回执。Archery 也用 HTTP 200 表示部分业务错误。当前 status 仅返回状态码，count 仅适用于顶层数组或 items 数组。用户要看数据时，需要工具能够返回业务 JSON，核对 status=0、code=OK 后再展示实际查询结果；只有 HTTP 回执时明确报告未取得行数据。
+若工具未加载，说明缺少浏览器身份工具；若缺的是返回正文的能力，说明这一具体限制。不要改用匿名 HTTP 来判断 Chrome 是否登录。有现成、获授权且能读取正文的用户 API 客户端时可继续查询；下文脚本只适用于其指定用途。
+
+## 可选的 Bearer 元数据客户端
+
+仅在对应环境已配置短期用户 Bearer 且允许使用时，使用随技能提供的 Python 客户端。检查环境变量是否已设置即可，不输出其值。变量名为 ARCHERY_PROD_ACCESS_TOKEN 或 ARCHERY_UAT_ACCESS_TOKEN。
+
+- 列项目数据库：`python <技能目录>/scripts/mongo_collections.py --env prod --list-databases --project rate-parity`。此模式匹配所有引擎，仅访问匹配实例的库目录。
+- 明确要列 Mongo 集合：`python <技能目录>/scripts/mongo_collections.py --env prod`，可用 `--database <库>` 限定范围。
+
+浏览器请求若为 claimed，用同一 id 等待；outcome_unknown 时先核对原请求。401、403 和业务错误要标明来自哪个客户端、哪个环境和哪一步。部分失败时保留已确认结果，不能把未查询或无权限报告为空。
