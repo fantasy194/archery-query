@@ -7,5 +7,5 @@ interface:
 dependencies:
   tools:
     - type: "mcp"
-      value: "browser_login_status"
-      description: "使用浏览器登录态插件"
+      value: "browser_identity"
+      description: "使用浏览器身份插件"
