@@ -45,7 +45,7 @@ class LoginTests(unittest.TestCase):
         self.client.session.cookies = MagicMock()
 
     def test_login_and_post_query_with_csrf(self):
-        auth = ISSUER + "/protocol/openid-connect/auth?client_id=synthetic-test-client&redirect_uri=" + SITE + "/oidc/callback/"
+        auth = ISSUER + "/protocol/openid-connect/auth?client_id=archery&redirect_uri=" + SITE + "/oidc/callback/"
         form_url = ISSUER + "/login-actions/authenticate?session_code=synthetic"
         self.client.session.get.side_effect = [
             Response(SITE + "/oidc/authenticate/", 302, {"Location": auth}),
@@ -69,13 +69,21 @@ class LoginTests(unittest.TestCase):
         self.assertEqual(kwargs["headers"]["Referer"], SITE + "/sqlquery/")
 
     def test_form_action_cannot_send_credentials_to_another_origin(self):
-        auth = ISSUER + "/protocol/openid-connect/auth?client_id=synthetic-test-client&redirect_uri=" + SITE + "/oidc/callback/"
+        auth = ISSUER + "/protocol/openid-connect/auth?client_id=archery&redirect_uri=" + SITE + "/oidc/callback/"
         self.client.session.get.side_effect = [
             Response(SITE + "/oidc/authenticate/", 302, {"Location": auth}),
             Response(auth, text='<form id="kc-form-login" action="https://other.example.test/login"></form>'),
         ]
         with self.assertRaises(ArcheryError):
             self.client.login(PROFILE)
+        self.client.session.post.assert_not_called()
+
+    def test_custom_client_must_match(self):
+        entry = SITE + "/oidc/authenticate/"
+        auth = ISSUER + "/protocol/openid-connect/auth?client_id=archery"
+        self.client.session.get.return_value = Response(entry, 302, {"Location": auth})
+        with self.assertRaisesRegex(ArcheryError, "client ID"):
+            self.client.login(dict(PROFILE, client_id="custom"))
         self.client.session.post.assert_not_called()
 
     def test_expired_session_reauthenticates_once(self):
@@ -143,8 +151,8 @@ class ServerTests(unittest.TestCase):
                                          "params": {"protocolVersion": "2025-06-18"}})
         listed = mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         self.assertEqual(initialized["result"]["protocolVersion"], "2025-06-18")
-        self.assertEqual({x["name"] for x in listed["result"]["tools"]},
-                         {"archery_instances", "archery_schema", "archery_query"})
+        self.assertTrue({"archery_instances", "archery_schema", "archery_query"} <=
+                        {x["name"] for x in listed["result"]["tools"]})
         json.dumps([initialized, listed])
 
 

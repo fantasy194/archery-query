@@ -1,14 +1,11 @@
 # Archery Query
 
-Windows 本机使用。安装插件后，在插件目录用 PowerShell 运行以下命令配置 UAT。生产环境单独运行，将 uat 改为 prod。
+在 Windows 版 Codex 中打开 **Plugins → 使用 Archery 查询数据库 → Settings**。UAT 和 PROD 各自保存一份配置。
 
-~~~powershell
-python -m pip install -r requirements.txt
-.\configure.ps1 -Environment uat
-~~~
+1. 核对要使用的环境、Archery 地址和 Keycloak realm 地址。
+2. 填写 Keycloak 用户名。Client ID 默认为 `archery`，通常无需修改。
+3. 点击该环境的密码设置按钮，在内嵌表单中输入并保存密码。密码由当前 Windows 用户的 DPAPI 保护。
 
-首次配置时按提示填写 Archery 地址和 Keycloak realm 地址。脚本会显示对应的 Keycloak 账号管理链接。用户名和受 Windows DPAPI 保护的密码保存在当前用户的 Codex 配置目录中。
+配置后可输入「列出 UAT 中我能查询的实例」，或指定实例、数据库和只读 SQL。Archery 服务端处理授权码和 OAuth 令牌。插件通过会话 Cookie 和 CSRF 令牌提交查询，会话过期后重新登录一次。
 
-查询通过 Archery 的授权码回调建立会话。OIDC 客户端及密钥由 Archery 服务端配置，Access Token 和 Refresh Token 的交换由该服务端负责。插件在内存中保存会话和 CSRF 令牌，会话过期后重新登录一次。需要交互式 MFA 或修改密码时，插件会报告登录未完成。
-
-配置后可在 Codex 中输入「列出 UAT 中我能查询的实例」，或指定实例、库和只读 SQL。技能中列出了各查询工具的参数。
+本机 Python 依赖列在插件目录的 `requirements.txt`。如需通过 PowerShell 配置，可在同一目录运行 `.\configure.ps1 -Environment uat`。

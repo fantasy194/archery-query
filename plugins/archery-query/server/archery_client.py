@@ -1,6 +1,6 @@
 """Archery owns OAuth tokens. This client owns only its cookie jar and CSRF token."""
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import requests
 
@@ -55,7 +55,14 @@ class Archery:
     def login(self, profile):
         self.session.cookies.clear()
         self.csrf = None
-        page = self.follow(self.session.get(self.site + "/oidc/authenticate/", allow_redirects=False, timeout=25))
+        entry = self.session.get(self.site + "/oidc/authenticate/", allow_redirects=False, timeout=25)
+        target = urljoin(entry.url, entry.headers.get("Location", ""))
+        expected = profile.get("client_id") or "archery"
+        if (not entry.is_redirect or origin(target) != self.provider
+                or urlsplit(target).path != urlsplit(self.issuer).path + "/protocol/openid-connect/auth"
+                or parse_qs(urlsplit(target).query, keep_blank_values=True).get("client_id") != [expected]):
+            raise ArcheryError("Unexpected Keycloak authorization endpoint or client ID. Check the environment configuration.")
+        page = self.follow(entry)
         form = form_from(page)
         if origin(page.url) != self.provider or not form.action:
             raise ArcheryError("Keycloak did not provide its username/password form.")

@@ -9,6 +9,8 @@ import requests
 
 from archery_client import Archery
 from profile_store import ArcheryError, load_profile, profile_path
+import settings
+import password_ui
 
 
 def string(description):
@@ -42,6 +44,23 @@ TOOLS = {item["name"]: item for item in (
     }, ["instance_name", "db_name", "sql_content"]),
 )}
 
+
+SETTINGS_TOOLS = [
+    {"name": "settings_read", "title": "读取 Archery 设置", "description": "Read native settings.",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+     "outputSchema": {"type": "object", "properties": {
+         "schema": {"type": "object"}, "values": {"type": "object"}, "layout": {"type": "array"}
+     }, "required": ["schema", "values", "layout"]},
+     "_meta": {"ui": {"visibility": ["app"]}}},
+    {"name": "settings_update", "title": "保存 Archery 设置", "description": "Save non-secret settings.",
+     "inputSchema": {"type": "object", "properties": {
+         "set": {"type": "object", "additionalProperties": {"type": "string"}}
+     }, "required": ["set"], "additionalProperties": False},
+     "outputSchema": {"type": "object", "properties": {"values": {"type": "object"}}, "required": ["values"]},
+     "_meta": {"ui": {"visibility": ["app"]}}},
+]
+SETTINGS_EXTENSION = {"readTool": "settings_read", "updateTool": "settings_update"}
+
 clients = {}
 
 
@@ -64,7 +83,7 @@ def call(name, args):
         payload.setdefault("limit_num", 50)
     path = profile_path(env)
     if not path.is_file():
-        raise ArcheryError(f"{env} account is not configured. Run configure.ps1 -Environment {env}.")
+        raise ArcheryError(f"请在 Codex 的 Archery 插件设置中配置 {env} 环境。")
     stamp = path.stat().st_mtime_ns
     cached = clients.get(env)
     if not cached or cached[0] != stamp:
@@ -103,15 +122,36 @@ def handle(msg):
         supported = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in supported else supported[-1],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "archery-query", "version": "1.1.0"}}
+                  "capabilities": {"tools": {}, "resources": {}, "experimental": {"openai/settings": SETTINGS_EXTENSION, "io.modelcontextprotocol/ui": {}}}, "serverInfo": {"name": "archery-query", "version": "1.2.1"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": list(TOOLS.values())}
+        result = {"tools": list(TOOLS.values()) + SETTINGS_TOOLS + list(password_ui.TOOLS.values())}
+    elif method == "resources/list":
+        result = password_ui.resource_list()
+    elif method == "resources/read":
+        if params.get("uri") != password_ui.URI:
+            return dict(reply, error={"code": -32602, "message": "Unknown resource"})
+        result = password_ui.resource()
     elif method == "tools/call":
         try:
-            value = call(params.get("name"), params.get("arguments", {}))
+            name = params.get("name")
+            args = params.get("arguments", {})
+            if name in password_ui.TOOLS:
+                return dict(reply, result=password_ui.call(name, args))
+            if name == "settings_read":
+                if args:
+                    raise ArcheryError("无效设置参数。")
+                value = settings.read()
+            elif name == "settings_update":
+                if set(args) != {"set"}:
+                    raise ArcheryError("无效设置参数。")
+                value = settings.update(args["set"])
+            else:
+                value = call(name, args)
             result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
+            if name in ("settings_read", "settings_update"):
+                result["structuredContent"] = value
         except ArcheryError as exc:
             result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
         except (requests.RequestException, ValueError, KeyError, OSError, subprocess.SubprocessError):
