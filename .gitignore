@@ -1,0 +1,8 @@
+*.clixml
+*.env
+.env*
+issuers.json
+environments.json
+oidc.local.json
+*.local.json
+__pycache__/

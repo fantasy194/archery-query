@@ -1,0 +1,1 @@
+{"mcpServers":{"archery-query":{"command":"python","args":["-B","./server/mcp_server.py"],"cwd":"."}}}
