@@ -35,11 +35,12 @@ class SettingsProtocolTest(unittest.TestCase):
         self.assertEqual(initialized["capabilities"]["experimental"]["openai/settings"],
                          {"readTool": "settings_read", "updateTool": "settings_update"})
         read = request("tools/call", {"name": "settings_read", "arguments": {}})["structuredContent"]
-        self.assertEqual(read["values"]["uat__client_id"], "archery")
-        self.assertEqual(read["values"]["prod__client_id"], "other")
+        self.assertEqual(set(read["values"]), {"uat__username", "prod__username"})
+        self.assertEqual(set(read["schema"]["properties"]), set(read["values"]))
+        self.assertNotIn("https://", json.dumps(read))
         self.assertEqual([group["title"] for group in read["layout"]], ["UAT", "PROD"])
         self.assertEqual(read["layout"][0]["items"][-1]["tool"], "configure_password__uat")
-        self.assertIn("/realms/uat/account/", read["layout"][0]["items"][-1]["description"])
+        self.assertEqual(read["layout"][0]["items"][-1]["description"], "密码已设置")
         self.assertNotIn("password", read["values"])
 
     def test_updates_are_scoped_and_password_is_rejected(self):

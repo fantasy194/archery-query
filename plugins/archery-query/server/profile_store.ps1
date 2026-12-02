@@ -51,9 +51,6 @@ try {
     }
     $current = Read-Profile
     if ($Mode -eq "Save") {
-        foreach ($name in @("site", "issuer")) {
-            if (!$current[$name] -and $incoming.defaults.$name) { $current[$name] = $incoming.defaults.$name }
-        }
         $changes = $incoming.changes
         foreach ($name in @("site", "issuer", "username")) {
             if (($changes.PSObject.Properties.Name -contains $name) -and

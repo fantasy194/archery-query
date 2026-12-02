@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import profile_store
 
 
-DEFAULTS = {"site": "https://archery.example.test", "issuer": "https://identity.example.test/realms/test"}
+DEFAULTS = {"site": "https://archery.example.test", "issuer": "https://identity.example.test/realms/test", "client_id": "archery"}
 
 
 class ProfileStorageTests(unittest.TestCase):
@@ -40,12 +40,11 @@ class ProfileStorageTests(unittest.TestCase):
         contents = path.read_bytes()
         self.assertNotIn("synthetic password".encode(), contents)
         self.assertNotIn("synthetic password".encode("utf-16-le"), contents)
-        profile_store.save_settings("uat", {"client_id": "custom"})
         profile_store.save_settings("uat", {"password": ""})
         loaded = profile_store.load_profile(path)
         self.assertEqual(loaded["password"], "synthetic password")
         self.assertEqual(loaded["username"], "test-user")
-        self.assertEqual(loaded["client_id"], "custom")
+        self.assertEqual(loaded["client_id"], "archery")
 
     def test_identity_or_destination_changes_clear_password(self):
         profile_store.save_settings("uat", {"username": "test-user", "password": "synthetic"})
@@ -80,15 +79,43 @@ class ProfileStorageTests(unittest.TestCase):
         before = profile_store.settings_values("uat")
         self.assertEqual(before["username"], "legacy-user")
         self.assertTrue(before["has_password"])
-        profile_store.save_settings("uat", {"client_id": "other"})
+        profile_store.save_settings("uat", {"username": "legacy-user"})
         loaded = profile_store.load_profile(path)
         self.assertEqual(loaded["username"], "legacy-user")
         self.assertEqual(loaded["password"], "synthetic")
-        self.assertEqual(loaded["client_id"], "other")
+        self.assertEqual(loaded["client_id"], "archery")
 
-    def test_invalid_url_is_rejected(self):
+    def test_mismatched_legacy_destination_requires_password_again(self):
+        profile_store.save_settings("uat", {"username": "test-user", "password": "synthetic"})
+        path = self.root / "uat.clixml"
+        profile_store._run_store("Save", path, {"changes": {
+            "site": "https://other.example.test",
+            "issuer": "https://other.example.test/realms/other",
+        }})
+        # Recreate an old profile with a password at a different destination.
+        profile_store._run_store("Save", path, {"changes": {"password": "old-password"}})
+        self.assertFalse(profile_store.settings_values("uat")["has_password"])
+        with self.assertRaisesRegex(profile_store.ArcheryError, "different destination"):
+            profile_store.load_profile(path)
+        profile_store.save_settings("uat", {"username": "test-user"})
+        self.assertFalse(profile_store.settings_values("uat")["has_password"])
+        profile_store.save_settings("uat", {"password": "new-password"})
+        self.assertEqual(profile_store.load_profile(path)["password"], "new-password")
+
+    def test_incomplete_legacy_destination_requires_password_again(self):
+        path = self.root / "uat.clixml"
+        profile_store._run_store("Save", path, {"changes": {
+            "username": "test-user", "password": "old-password",
+        }})
+        self.assertFalse(profile_store.settings_values("uat")["has_password"])
+        with self.assertRaisesRegex(profile_store.ArcheryError, "different destination"):
+            profile_store.load_profile(path)
+        profile_store.save_settings("uat", {"username": "test-user"})
+        self.assertFalse(profile_store.settings_values("uat")["has_password"])
+
+    def test_external_destination_update_is_rejected(self):
         with self.assertRaises(profile_store.ArcheryError):
-            profile_store.save_settings("uat", {"site": "http://archery.example.test"})
+            profile_store.save_settings("uat", {"site": "https://other.example.test"})
         self.assertFalse((self.root / "uat.clixml").exists())
 
 

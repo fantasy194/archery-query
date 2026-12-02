@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from environments import ENVIRONMENTS
+
 
 class ArcheryError(Exception):
     pass
@@ -54,28 +56,30 @@ def _validated_url(value, *, issuer=False):
 
 
 def _environment_defaults(env):
-    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    defaults = {}
-    for name, path in (
-        ("site", root / "skills" / "archery-query" / "references" / "environments.json"),
-        ("issuer", root / "archery-query" / "issuers.json"),
-    ):
-        try:
-            value = json.loads(path.read_text(encoding="utf-8")).get(env, "")
-            defaults[name] = value if isinstance(value, str) else ""
-        except (OSError, ValueError, AttributeError):
-            defaults[name] = ""
-    return defaults
+    try:
+        return ENVIRONMENTS[env].copy()
+    except KeyError as exc:
+        raise ArcheryError("Environment must be uat or prod.") from exc
+
+
+def _matches_destination(values, expected):
+    try:
+        return all(
+            _validated_url(values.get(name, ""), issuer=name == "issuer") == expected[name]
+            for name in ("site", "issuer")
+        )
+    except ArcheryError:
+        return False
 
 
 def settings_values(env):
     path = profile_path(env)
     defaults = _environment_defaults(env)
     values = (_run_store("Get", path) if path.is_file()
-              else {"site": "", "issuer": "", "username": "", "client_id": "archery", "has_password": False})
-    for name in ("site", "issuer"):
-        values[name] = values.get(name) or defaults[name]
-    values["client_id"] = values.get("client_id") or "archery"
+              else {"site": "", "issuer": "", "username": "", "has_password": False})
+    if not _matches_destination(values, defaults):
+        values["has_password"] = False
+    values.update(defaults)
     return values
 
 
@@ -90,25 +94,17 @@ def profile_revision(env):
 def save_settings(env, changes, expected_revision=None):
     if not isinstance(changes, dict):
         raise ArcheryError("Invalid settings.")
-    allowed = {"site", "issuer", "username", "client_id", "password"}
+    allowed = {"username", "password"}
     if set(changes) - allowed or any(not isinstance(value, str) for value in changes.values()):
         raise ArcheryError("Invalid settings.")
     changes = changes.copy()
-    for name in ("site", "issuer"):
-        if name in changes:
-            changes[name] = _validated_url(changes[name].strip(), issuer=name == "issuer")
-    for name in ("username", "client_id"):
-        if name in changes:
-            changes[name] = changes[name].strip()
+    if "username" in changes:
+        changes["username"] = changes["username"].strip()
     if "password" in changes and not changes["password"]:
         del changes["password"]
-    if changes.get("client_id") == "":
-        changes["client_id"] = "archery"
-    defaults = _environment_defaults(env)
-    for name in ("site", "issuer"):
-        defaults[name] = _validated_url(defaults[name], issuer=name == "issuer")
+    changes.update(_environment_defaults(env))
     result = _run_store("Save", profile_path(env), {
-        "changes": changes, "defaults": defaults, "expected_revision": expected_revision,
+        "changes": changes, "expected_revision": expected_revision,
     })
     if result.get("error") == "PROFILE_CHANGED":
         raise ArcheryError("Profile changed while settings were open. Reopen the password form and try again.")
@@ -120,11 +116,9 @@ def load_profile(path):
         raise ArcheryError("Configure this environment in the Archery plugin settings first.")
     profile = _run_store("Load", path)
     defaults = _environment_defaults(path.stem)
-    for name in ("site", "issuer"):
-        profile[name] = profile.get(name) or defaults[name]
-    if not all(profile.get(name) for name in ("site", "issuer", "username", "password")):
-        raise ArcheryError("Complete the Archery environment, Keycloak address, username and password in plugin settings.")
-    profile["site"] = _validated_url(profile["site"])
-    profile["issuer"] = _validated_url(profile["issuer"], issuer=True)
-    profile["client_id"] = profile.get("client_id") or "archery"
+    if not _matches_destination(profile, defaults):
+        raise ArcheryError("The saved password belongs to a different destination. Set it again in plugin settings.")
+    if not all(profile.get(name) for name in ("username", "password")):
+        raise ArcheryError("Complete the Keycloak username and password in plugin settings.")
+    profile.update(defaults)
     return profile

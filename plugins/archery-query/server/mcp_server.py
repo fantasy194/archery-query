@@ -122,7 +122,7 @@ def handle(msg):
         supported = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
         version = params.get("protocolVersion")
         result = {"protocolVersion": version if version in supported else supported[-1],
-                  "capabilities": {"tools": {}, "resources": {}, "experimental": {"openai/settings": SETTINGS_EXTENSION, "io.modelcontextprotocol/ui": {}}}, "serverInfo": {"name": "archery-query", "version": "1.2.1"}}
+                  "capabilities": {"tools": {}, "resources": {}, "experimental": {"openai/settings": SETTINGS_EXTENSION, "io.modelcontextprotocol/ui": {}}}, "serverInfo": {"name": "archery-query", "version": "1.3.0"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":

@@ -1,6 +1,7 @@
 """Password entry through an MCP App with one-use encrypted submissions."""
 import base64
 import binascii
+import os
 from pathlib import Path
 import secrets
 import threading
@@ -11,6 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 import profile_store
+from environments import ENVIRONMENTS
 from profile_store import ArcheryError
 
 
@@ -46,6 +48,9 @@ TOOLS = {
         "session_id": _text, "encrypted_key": _text, "iv": _text,
         "ciphertext": {"type": "string", "minLength": 1, "maxLength": 22000},
     }, ("session_id", "encrypted_key", "iv", "ciphertext")),
+    "open_keycloak_account": _spec("open_keycloak_account", "打开 Keycloak 账号管理", {
+        "environment": {"type": "string", "enum": ["uat", "prod"]},
+    }, ("environment",)),
 }
 
 
@@ -137,6 +142,15 @@ def call(name, arguments):
             return _result(_begin(arguments["environment"], arguments["revision"]))
         if name == "save_password_secure":
             return _result(_save(**arguments))
+        if name == "open_keycloak_account":
+            environment = arguments["environment"]
+            if environment not in ("uat", "prod"):
+                raise ArcheryError("环境无效，请重新打开密码设置。")
+            try:
+                os.startfile(ENVIRONMENTS[environment]["issuer"].rstrip("/") + "/account/")
+            except (AttributeError, OSError):
+                raise ArcheryError("无法打开系统浏览器，请检查默认浏览器设置。") from None
+            return _result({"opened": True})
         raise ArcheryError("密码设置请求无效。")
     except ArcheryError as exc:
         return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}

@@ -81,6 +81,29 @@ class PasswordUiTest(unittest.TestCase):
         self.assertIn('type="password"', result["text"])
         self.assertEqual(result["_meta"]["ui"]["csp"]["connectDomains"], [])
 
+    def test_open_account_uses_the_selected_environment(self):
+        environments = {
+            "uat": {"issuer": "https://uat.example.test/realms/uat"},
+            "prod": {"issuer": "https://prod.example.test/realms/prod"},
+        }
+        with patch.dict(password_ui.ENVIRONMENTS, environments, clear=True), \
+                patch.object(password_ui.os, "startfile", create=True) as startfile:
+            for environment in ("uat", "prod"):
+                result = password_ui.call("open_keycloak_account", {"environment": environment})
+                self.assertEqual(result["structuredContent"], {"opened": True})
+                startfile.assert_called_with(environments[environment]["issuer"] + "/account/")
+            startfile.reset_mock()
+            self.assertTrue(password_ui.call("open_keycloak_account", {"environment": "other"})["isError"])
+            self.assertTrue(password_ui.call("open_keycloak_account", {
+                "environment": "uat", "url": "https://other.example.test/"})["isError"])
+            startfile.assert_not_called()
+
+    def test_open_account_reports_browser_failure(self):
+        with patch.object(password_ui.os, "startfile", side_effect=OSError("synthetic detail"), create=True):
+            result = password_ui.call("open_keycloak_account", {"environment": "uat"})
+        self.assertTrue(result["isError"])
+        self.assertNotIn("synthetic detail", repr(result))
+
 
 if __name__ == "__main__":
     unittest.main()
